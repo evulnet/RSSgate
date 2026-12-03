@@ -203,6 +203,8 @@ def fetch(url: str, host: str, fcfg: dict, llm_factory=None,
                 except Exception:  # noqa: BLE001 - channel missing: try next
                     continue
             if ctx is None:
+                log.warning("browser launch failed for %s: no chromium "
+                            "channel started (profile %s)", host, profile)
                 return None
             try:
                 ctx.add_init_script(
@@ -249,6 +251,12 @@ def fetch(url: str, host: str, fcfg: dict, llm_factory=None,
                     net._store_cookie(host, ck.get("name", ""), ck.get("value", ""))
             finally:
                 ctx.close()
-    except Exception:  # noqa: BLE001 - any browser failure: caller falls back
+    except Exception as exc:  # noqa: BLE001 - any browser failure: caller falls back
+        # a silent None made "did the browser rung even try?" unanswerable
+        # during the gizmodo intermittent-check episode; the 10-min per-host
+        # cooldown in net.browser_get keeps this from ever spamming
+        log.warning("browser fetch failed for %s: %s", url, exc)
         return None
+    log.info("browser fetch ok for %s: status %s, %d bytes", url, status,
+             len(html))
     return net._Browsed(status, html, url)

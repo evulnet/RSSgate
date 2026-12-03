@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.93.7] — 2026-12-03 - the browser rung says when it tries and when it fails
+
+Gizmodo's bot check went intermittent overnight (real digests early in the
+night, then 9 feed-excerpt publishes and 6 "site serves a bot check and
+the feed has no text" errors - all as designed; `requeue_botcheck_errors`
+heals the six on its daily pass, and the pages answer 200 again by
+morning). The diagnosability gap this fixes: `browser.fetch` returned None
+on ANY failure with no log line, so "did the Chromium rung even run?"
+was unanswerable from the log. It now logs a warning with the url and the
+exception (launch failures name the profile), an info line on success
+(status + bytes), and the 10-min per-host cooldown in net.browser_get
+keeps it from ever spamming. Hermetic test monkeypatches playwright to
+explode and asserts the reason reaches the log. No behaviour change.
+
 ## [0.93.6] — 2026-11-22 - the sidebar total reads as metadata, not a to-do
 
 "The huggingface feed has shown 300 posts for weeks" was neither the
