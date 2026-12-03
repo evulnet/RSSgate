@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.93.9] — 2026-12-03 - blocked feeds' fail queue actually retries pages
+
+The gizmodo fail queue was backing up (7 errors, all "site serves a bot
+check and the feed has no text (retrying pages daily)") and the promise
+in that message was a lie: `claim_page_probe` stored the NEXT-allowed
+slot (+24 h), so one claim per day locked every other no-text post -
+including the whole daily re-queue batch - into failing WITHOUT EVER
+FETCHING. The 0.93.8 ladder fix never got a turn because the ladder was
+never reached. Now `page_probe_at` records the LAST probe; a feed with
+error posts waiting may re-probe after 2 h (still one page request per
+budget - politeness intact); and `requeue_botcheck_errors` opens the
+probe slot for the feeds it re-queues so that batch faces real pages.
+Three hermetic tests (re-probe-early red first, 24 h budget still binds
+with nothing waiting, re-queue opens the slot); full suite 302; tier
+green twice (one unnamed one-off in a first run - pulse-family watch
+item). Live: boot maintenance + cleared daily-requeue state will re-queue
+the seven and probe them for real.
+
 ## [0.93.8] — 2026-12-03 - 200-served bot checks now ride the whole ladder
 
 Asked "is our ladder unable to navigate the bot check?" - the honest

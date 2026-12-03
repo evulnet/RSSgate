@@ -654,7 +654,10 @@ def summarize_pending(conn, cfg, llm, limit: int = 5) -> int:
             else:
                 if src == "auto" and feed and \
                         feed["challenge_streak"] >= db.STREAK_LIMIT and \
-                        not db.claim_page_probe(conn, feed["id"]):
+                        not db.claim_page_probe(
+                            conn, feed["id"],
+                            hours=2 if db.errors_waiting(conn, feed["id"])
+                            else db.PROBE_HOURS):
                     # site keeps serving bot checks: use the feed's text now,
                     # upgrade later when a probe gets through
                     if _use_excerpt(conn, art):

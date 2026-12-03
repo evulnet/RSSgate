@@ -796,14 +796,35 @@ def feed_pages_skipped(feed) -> bool:
     return bool(feed["page_probe_at"] and feed["page_probe_at"] > now_iso())
 
 
-def claim_page_probe(conn, feed_id: int) -> bool:
-    """Atomically take the one page probe a streaked feed gets per period."""
+def claim_page_probe(conn, feed_id: int, hours: int = PROBE_HOURS) -> bool:
+    """Atomically take a page probe for a streaked feed. page_probe_at
+    records the LAST probe; `hours` is the wait since. A feed whose error
+    posts are WAITING passes a short budget: with one probe per 24 h and
+    no-text posts arriving all day, every one of them failed UNFETCHED
+    (gizmodo 2026-12: the fail queue backed up while the ladder sat behind
+    a spent probe)."""
     n = conn.execute("UPDATE feeds SET page_probe_at=? WHERE id=? AND"
-                     " challenge_streak>=? AND COALESCE(page_probe_at, '') <= ?",
-                     (_iso_in(PROBE_HOURS), feed_id, STREAK_LIMIT,
-                      now_iso())).rowcount
+                     " challenge_streak>=? AND COALESCE(page_probe_at, '')"
+                     " <= ?",
+                     (now_iso(), feed_id, STREAK_LIMIT, _iso_in(-hours)
+                      )).rowcount
     conn.commit()
     return n > 0
+
+
+def errors_waiting(conn, feed_id: int) -> int:
+    """Posts this feed has sitting in error - the signal to probe sooner."""
+    return conn.execute("SELECT COUNT(*) c FROM articles WHERE feed_id=?"
+                        " AND status='error'", (feed_id,)).fetchone()["c"]
+
+
+def reset_page_probe(conn, feed_id: int) -> None:
+    """Open the probe slot now: the daily bot-check re-queue calls this so
+    the re-queued batch gets a real page attempt, not an instant re-fail
+    behind a probe spent hours ago."""
+    conn.execute("UPDATE feeds SET page_probe_at=NULL WHERE id=?",
+                 (feed_id,))
+    conn.commit()
 
 
 UPGRADE_HOURS = (6, 24, 72)  # excerpt -> retry the article page after...

@@ -140,7 +140,14 @@ def requeue_botcheck_errors(conn) -> int:
         " AND (error_msg LIKE '%bot check%' OR error_msg LIKE '%bot challenge%')"
         " AND fetched_at >= datetime('now', '-30 days')"
         " ORDER BY id DESC LIMIT 50").fetchall()]
+    feeds = {r[0] for r in conn.execute(
+        "SELECT DISTINCT feed_id FROM articles WHERE id IN (%s)"
+        % ",".join("?" * len(ids)), ids).fetchall()} if ids else set()
     n = db.requeue_articles(conn, ids)
+    # a re-queue behind a probe spent hours ago re-fails every post
+    # unfetched: open the slot so today's batch actually faces the page
+    for fid in feeds:
+        db.reset_page_probe(conn, fid)
     db.set_state(conn, "botcheck_requeued", today)
     return n
 
