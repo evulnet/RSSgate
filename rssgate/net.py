@@ -21,6 +21,7 @@ monkeypatch requests.get or fetcher._get keep working.
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from urllib.parse import urlparse
@@ -174,6 +175,34 @@ def pace(url: str) -> float:
 
 RECOVER = ("none", "headers", "full")
 
+# Bot-check / interstitial pages that arrive as normal HTML (HTTP 200).
+# Lives HERE (not refresh) because the ladder must escalate on them too:
+# only is_challenge (403/"Just a moment") used to open the browser rung, so
+# a 200-interstitial site (gizmodo 2026-12) never faced Chromium at all.
+BOTCHECK_RE = re.compile(
+    r"(automated bot check|bot check in progress|verify (that )?you('| a)re "
+    r"(a )?human|are you a robot|checking (if the site connection is secure|"
+    r"your browser)|drag the (handle|slider)|press (and|&) hold|complete the "
+    r"(security )?check|enable javascript and cookies to continue|"
+    r"attention required)", re.I)
+
+
+def looks_like_botcheck(text: str) -> bool:
+    return len(text) < 2000 and bool(BOTCHECK_RE.search(text))
+
+
+def _blocked(resp) -> bool:
+    """Anything the ladder must try to get past: a JS challenge OR a
+    bot-check interstitial served as a plain 200 HTML page."""
+    if is_challenge(resp):
+        return True
+    try:
+        return (resp.status_code == 200
+                and "html" in (resp.headers.get("content-type") or "").lower()
+                and looks_like_botcheck(resp.text))
+    except Exception:  # noqa: BLE001 - a weird response is not "blocked"
+        return False
+
 
 def get(url: str, headers: dict | None = None, recover: str = "full",
         **kw) -> requests.Response:
@@ -191,7 +220,7 @@ def get(url: str, headers: dict | None = None, recover: str = "full",
     pace(url)
     resp = _send(url, headers, dict(kw))
     _store_cookies(host_of(url), resp)
-    if not is_challenge(resp):
+    if not _blocked(resp):
         return resp
     if _cfg["challenge_retry"] <= 0 or recover == "none":
         return resp                        # unconfigured (hermetic tests): 1 request
@@ -201,7 +230,7 @@ def get(url: str, headers: dict | None = None, recover: str = "full",
     retry_headers.update(headers or {})
     resp2 = _send(url, retry_headers, dict(kw))
     _store_cookies(host_of(url), resp2)
-    if not is_challenge(resp2):
+    if not _blocked(resp2):
         return resp2
     if _cfg["browser_fallback"] and recover == "full":
         browsed = browser_get(url)

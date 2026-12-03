@@ -316,13 +316,10 @@ def llm_may_try(conn) -> bool:
     return not nxt or nxt <= db.now_iso()
 
 
-# Bot-check / interstitial pages that arrive as normal HTML (HTTP 200).
-BOTCHECK_RE = re.compile(
-    r"(automated bot check|bot check in progress|verify (that )?you('| a)re "
-    r"(a )?human|are you a robot|checking (if the site connection is secure|"
-    r"your browser)|drag the (handle|slider)|press (and|&) hold|complete the "
-    r"(security )?check|enable javascript and cookies to continue|"
-    r"attention required)", re.I)
+# Bot-check / interstitial detection lives in net (the ladder escalates on
+# it too); refresh keeps the name for its pre-LLM gates.
+from .net import looks_like_botcheck
+
 # The model telling us the input was not an article - never publish/cache it.
 REFUSAL_RE = re.compile(
     r"(does not contain (a |an |any )?(news |actual |substantive )?"
@@ -334,10 +331,6 @@ REFUSAL_RE = re.compile(
     r"|no (summary|digest) can be (produced|generated|written)"
     r"|contains no (article|news|actual|real|substantive|usable) content"
     r"|consists entirely of)", re.I)
-
-
-def looks_like_botcheck(text: str) -> bool:
-    return len(text) < 2000 and bool(BOTCHECK_RE.search(text))
 
 
 ARCHIVE_NOTICE_RE = re.compile(

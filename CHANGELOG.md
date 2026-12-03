@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.93.8] — 2026-12-03 - 200-served bot checks now ride the whole ladder
+
+Asked "is our ladder unable to navigate the bot check?" - the honest
+answer was "never tested against gizmodo's active check", and digging in
+why found a real gap: the ladder escalated to headless Chromium only on
+`is_challenge` (the 403 / "Just a moment" shape), while the project's own
+`looks_like_botcheck` exists precisely because some sites serve
+interstitials as HTTP 200 ("drag the handle"). A 200-interstitial
+therefore returned as-is, flagged a challenge, and fell to excerpt/error
+- Chromium never ran (gizmodo's profile dir untouched since the ladder
+shipped, challenge hits climbing). Now `net._blocked` = challenge OR
+200-HTML botcheck, and both ladder rungs (delayed browser-header retry,
+then Chromium) fire on either shape, within the same `recover` caps
+(feed XML still headers-only, images still none, hermetic
+single-request semantics untouched). `BOTCHECK_RE`/`looks_like_botcheck`
+moved to net (the ladder owns them now); refresh imports the name. Four
+hermetic tests (escalation, retry-clears, headers-cap never opens a
+browser, unconfigured stays 1-request) red first; tier green. Verified
+the browser rung itself passes gizmodo today (200, 305 KB, real title);
+whether it clears an ACTIVE check remains unproven until the next
+episode - which the 0.93.7 log lines can finally answer.
+
 ## [0.93.7] — 2026-12-03 - the browser rung says when it tries and when it fails
 
 Gizmodo's bot check went intermittent overnight (real digests early in the
