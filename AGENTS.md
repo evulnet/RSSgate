@@ -62,7 +62,11 @@ rssgate/
                     (fetch.user_agent or DEFAULT_UA), paces requests per host
                     (fetch.per_host_interval), and keeps a per-host COOKIE JAR
                     (echoing __cf_bm back is what stops us looking like a bot).
-                    On a JS challenge it retries ONCE after
+                    On a bot check - a JS challenge (net.is_challenge) OR a
+                    200-served interstitial (net.looks_like_botcheck; the
+                    detector moved from refresh in v0.93.8 so the LADDER sees
+                    both shapes - before that, a 200-interstitial site never
+                    reached Chromium) - it retries ONCE after
                     fetch.challenge_retry_seconds with browser headers, then
                     optionally runs headless Chromium (fetch.browser_fallback,
                     10-min launch cooldown per host) and harvests its cookies;
