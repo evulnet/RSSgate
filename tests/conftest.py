@@ -74,3 +74,4 @@ def _no_host_pacing():
     net._cfg.update({"ua": "", "interval": 0.0, "challenge_retry": 0.0,
                      "browser_fallback": False, "fetch": {}})
     net._next_ok.clear()
+    net._retry_useless.clear()

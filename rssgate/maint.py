@@ -26,17 +26,29 @@ def _cache_files() -> list[os.stat_result | str]:
         key=lambda f: f.stat().st_mtime)
 
 
+ORPHAN_GRACE_S = 3600    # a file this fresh may not be referenced YET
+
+
 def prune_orphans(conn) -> tuple[int, int]:
-    """Delete cache files no article references. Returns (count, bytes)."""
+    """Delete cache files no article references. Returns (count, bytes).
+    Files touched within ORPHAN_GRACE_S are spared: a worker stores the
+    file first and writes the article's reference after dedupe, so a sweep
+    in between deleted a live hero (imgstore.store also touches a file it
+    reuses, so a cache hit gets the same window)."""
+    import time
     ref = db.referenced_images(conn)
     d = imgstore.directory()
     n = size = 0
     if not d:
         return 0, 0
+    cutoff = time.time() - ORPHAN_GRACE_S
     for f in _cache_files():
         if f.name not in ref:
             try:
-                size += f.stat().st_size
+                st = f.stat()
+                if st.st_mtime > cutoff:
+                    continue
+                size += st.st_size
                 f.unlink()
                 n += 1
             except OSError:

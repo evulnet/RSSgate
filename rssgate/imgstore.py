@@ -6,6 +6,7 @@ the HTTP route serves ONLY files this module wrote (hash-named, fixed ext).
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
 from pathlib import Path
@@ -80,6 +81,10 @@ def store(url: str, timeout=20) -> str | None:
             return None
         existing = has(url)
         if existing:
+            try:                 # refresh the orphan-prune grace window:
+                os.utime(_dir / existing)   # a reference is on its way
+            except OSError:
+                pass
             return existing
         from . import net
         with net.get(url, timeout=timeout, stream=True, recover="none",

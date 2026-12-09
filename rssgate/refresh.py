@@ -243,7 +243,8 @@ TRANSIENT_RE = re.compile(
     r"temporar|try again|502|503|504|overloaded)", re.I)
 
 
-def fail(conn, cfg, article_id: int, why: str) -> str:
+def fail(conn, cfg, article_id: int, why: str,
+         transient: bool | None = None) -> str:
     """Record a transcription failure. Counts attempts; TRANSIENT failures
     (429s, timeouts, 5xx, connection resets) go back to 'pending' for an
     automatic retry on the next tick - the 30s scheduler tick is the back-
@@ -255,7 +256,9 @@ def fail(conn, cfg, article_id: int, why: str) -> str:
     attempts = conn.execute("SELECT attempts FROM articles WHERE id=?",
                             (article_id,)).fetchone()["attempts"]
     max_retries = int(cfg.get("summarizer", {}).get("max_retries", 2))
-    retry = bool(TRANSIENT_RE.search(str(why))) and attempts <= max_retries
+    if transient is None:
+        transient = bool(TRANSIENT_RE.search(str(why)))
+    retry = transient and attempts <= max_retries
     status = "pending" if retry else "error"
     db.set_article(conn, article_id, status=status,
                    error_msg=(f"{str(why)[:400]} [attempt {attempts}"
@@ -652,16 +655,21 @@ def summarize_pending(conn, cfg, llm, limit: int = 5) -> int:
                     continue
                 text, page_html = ft[:cap], ""
             else:
-                if src == "auto" and feed and \
+                if feed and \
                         feed["challenge_streak"] >= db.STREAK_LIMIT and \
                         not db.claim_page_probe(
                             conn, feed["id"],
                             hours=2 if db.errors_waiting(conn, feed["id"])
                             else db.PROBE_HOURS):
                     # site keeps serving bot checks: use the feed's text now,
-                    # upgrade later when a probe gets through
-                    if _use_excerpt(conn, art):
+                    # upgrade later when a probe gets through. Page mode is
+                    # gated too (it fetched every queued post through the
+                    # whole ladder, and the daily re-queue made that 50)
+                    if src == "auto" and _use_excerpt(conn, art):
                         done += 1
+                    elif src == "page":
+                        fail(conn, cfg, art["id"], "site serves a bot check"
+                             " (page-only feed; retrying pages daily)")
                     else:
                         fail(conn, cfg, art["id"], "site serves a bot check and"
                              " the feed has no text (retrying pages daily)")
@@ -773,6 +781,11 @@ def summarize_pending(conn, cfg, llm, limit: int = 5) -> int:
                 raise
             mark_llm_up(conn)
             dur_ms = int((time.perf_counter() - t0) * 1000)
+            # every answered call is billed, INCLUDING refusals and empty
+            # answers: they cost the same tokens (they used to go unlogged)
+            db.log_usage(conn, llm.provider, llm.model or "auto",
+                         usage["prompt_tokens"], usage["completion_tokens"],
+                         duration_ms=dur_ms, purpose="summarize")
             if is_refusal(digest):
                 # the model says the input wasn't an article (bot check,
                 # error page): don't publish or cache that "digest"
@@ -784,12 +797,14 @@ def summarize_pending(conn, cfg, llm, limit: int = 5) -> int:
                 else:
                     done += 1
                 continue
-            db.log_usage(conn, llm.provider, llm.model or "auto",
-                         usage["prompt_tokens"], usage["completion_tokens"],
-                         duration_ms=dur_ms, purpose="summarize")
-            if not digest.strip():
-                # reasoning models can burn the whole budget thinking
-                db.set_article(conn, art["id"], status="error")
+            if not (digest or "").strip():
+                # reasoning models can burn the whole budget thinking. A
+                # retry can help (sampling differs), so it goes through
+                # fail() like every failure: counted, reasoned, retried
+                # up to max_retries (it used to set 'error' with no message)
+                fail(conn, cfg, art["id"], "the model returned an empty digest"
+                     " (output budget spent before answering?)",
+                     transient=True)
                 continue
             if feed and feed["hide_sponsored"] and SPONSORED_DIGEST_RE.search(digest[:400]):
                 # the model itself flagged it as sponsored: hide, keep digest

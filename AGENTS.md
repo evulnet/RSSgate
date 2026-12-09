@@ -88,6 +88,11 @@ rssgate/
                     allowlist - click-a-text-that-exists / wait / give_up,
                     max steps + wall-clock budget, NO typing/submitting ever.
                     The gate is the allowlist, not the model's judgment.
+                    Chromium's sandbox stays ON (--no-sandbox only as a
+                    logged fallback when no sandboxed launch starts) and
+                    images/media/fonts are aborted (_route_subresource):
+                    we read HTML only, so a page view is the document +
+                    its scripts, not dozens of unpaced asset hits.
   llm.py            provider-agnostic client; no DB; raises LLMError.
   web.py            create_app(config_path, conn=None). Thin routes only, no
                     SQL. Input hygiene: _body() (JSON object or 400), _int(),
@@ -124,7 +129,10 @@ scripts/
 4. **Keyset cursors `(ts, id)`, never OFFSET.** Read cursors only move forward.
 5. **Image references are the GC root.** Code that deletes articles or
    replaces images must hand the old filenames to `db.release_files` (which
-   keeps files another article still references); maintenance sweeps orphans.
+   keeps files another article still references); maintenance sweeps orphans
+   older than `maint.ORPHAN_GRACE_S` (1 h) - a worker stores a file BEFORE
+   it writes the reference, and `imgstore.store` touches a file it reuses,
+   so a sweep never deletes a hero that is on its way into a row.
 6. **One SQLite connection per thread.** Background work (`/api/poll`,
    add-feed refresh, backfill, scheduler workers, maintenance) opens its own
    via `db.connect(db.path_of(conn))` - never a path rebuilt from config
@@ -141,7 +149,10 @@ scripts/
    "named flaker" pillagree failures below
    (`test_concurrent_requests_do_not_share_a_connection`).
 7. **`hidden` is terminal but reversible** (sponsored/category toggles);
-   hidden items never reach `/api/articles` or stats.
+   hidden items never reach `/api/articles` or stats. Reversal goes through
+   `db.requeue_unblocked`: a row that already holds a digest returns
+   `ready` (zero tokens), only undigested rows re-queue, and turning the
+   sponsored filter off never un-hides a category-blocked post.
 8. **UI contract** (`test_ui_contract.py`): `[hidden]{display:none
    !important}` exists and overlays ship hidden; every template id is used
    by its script; every emitted `data-act` has a handler; every `$('id')`
@@ -249,7 +260,10 @@ scripts/
 - **Auto adapts to bot checks.** Each detected check bumps
   `feeds.challenge_streak` (`db.feed_challenge`); at `STREAK_LIMIT` (3) Auto
   stops requesting article pages and uses the feed's text, allowing one page
-  probe per `PROBE_HOURS` (24, `claim_page_probe` is atomic). Any real page
+  probe per `PROBE_HOURS` (24, `claim_page_probe` is atomic). Page-only
+  feeds are gated the same way (v0.94.2; they used to fetch every queued
+  post through the whole ladder): a gated post fails "retrying pages
+  daily", the daily re-queue opens ONE probe. Any real page
   resets it (`feed_pages_ok`). Excerpt fallbacks get `upgrade_at` slots
   (`UPGRADE_HOURS` 6/24/72); the scheduler runs ONE `upgrade_excerpts` per
   tick, which replaces the excerpt with a real digest in place (status stays
@@ -268,7 +282,9 @@ scripts/
   each only when the previous still sees a challenge:
   1. plain `net.get` with the per-host cookie jar (echoing `__cf_bm`);
   2. after `fetch.challenge_retry_seconds` (20; 0 = off) ONE retry with
-     `BROWSER_HEADERS`;
+     `BROWSER_HEADERS` - skipped for `RETRY_SKIP_S` (1 h) on a host where
+     it just failed (`net._retry_useless`), so the worker-blocking sleep is
+     paid once per host per hour, not once per post (v0.94.2);
   3. `fetch.browser_fallback` (default on): headless Chromium via
      Playwright, persistent per-host profile under
      `fetch.browser_profile_dir` (data/browser-profiles), system Chrome
@@ -288,10 +304,14 @@ scripts/
   probe/discovery, which run on a request thread - the 20 s retry sleep
   hung them). Rescue tokens are logged as purpose `rescue` through
   `net.set_usage_sink` (serve.py opens its own connection per call).
-  Known gaps: rung 2 still sleeps a scheduler worker 20 s; Chromium
-  subresource loads are not paced; the harvested `cf_clearance` is bound
-  to Chromium's UA/TLS, so it rarely helps later plain requests; Chromium
-  runs with `--no-sandbox`.
+  Known gaps: rung 2 still sleeps a worker 20 s the first time per host
+  per hour; Chromium's script/XHR loads are not paced (images, media and
+  fonts are never fetched); the harvested `cf_clearance` is bound to
+  Chromium's UA/TLS, so it rarely helps later plain requests.
+- **Every answered LLM call is billed** in `token_usage`, refusals and
+  empty answers included (refusals went unlogged until v0.94.2). An empty
+  digest goes through `fail(..., transient=True)`: counted, reasoned,
+  retried up to `summarizer.max_retries`, then `error`.
 - **LLM outage = hold, not fail.** `refresh.llm_unavailable` (connection
   errors, timeouts, 502/503/504) puts the post back untouched, records the
   outage in state (`llm_down_since/reason/next_try`, probe 15s doubling to
@@ -513,7 +533,10 @@ renderCardPng(a, {style, width})   load hero + QR bitmaps, build env, DPR=2
   connection, invariant 6 - re-check before blaming timing) - `test_pill_and_sidebar_pips_agree_when_it_speaks`
   failed two consecutive full-tier runs (v0.88.0) while passing in
   isolation and in every other tier run; earlier unnamed one-offs were
-  almost certainly this family.
+  almost certainly this family. v0.94.2: `test_pulse_pill_informs_without_disturbing`
+  failed once (its "already here" card missing from an UNSCOPED page 1 of
+  the shared tier DB), passed in isolation and on the next full run - it
+  seeds into the global stream; convert it to `_scope()` when touched.
   Scheduling has ONE owner: `pulseArm()` ticks, then re-arms with
   `setTimeout(pulseArm, …)` (a NAMED callback, so the suite can shorten just
   that timer); `pulseTick` must never arm anything - when it called

@@ -164,6 +164,26 @@ def rescue(page, llm, max_steps: int = RESCUE_STEPS,
     return not is_stuck(page.content())
 
 
+SKIP_RESOURCES = ("image", "media", "font")
+_warned_sandbox = False
+
+
+def _route_subresource(route) -> None:
+    if route.request.resource_type in SKIP_RESOURCES:
+        route.abort()
+    else:
+        route.continue_()
+
+
+def _warn_unsandboxed() -> None:
+    global _warned_sandbox
+    if not _warned_sandbox:
+        _warned_sandbox = True
+        log.warning("Chromium could not start with its sandbox; running the "
+                    "browser rung with --no-sandbox (root, or user "
+                    "namespaces disabled)")
+
+
 def _clean_ua(ua: str) -> str:
     return (ua or "").replace(" rssgate", "").strip()
 
@@ -188,25 +208,38 @@ def fetch(url: str, host: str, fcfg: dict, llm_factory=None,
         os.makedirs(profile, exist_ok=True)
     except OSError:
         return None
-    args = ["--no-sandbox", "--disable-blink-features=AutomationControlled"]
+    args = ["--disable-blink-features=AutomationControlled"]
     ua = _clean_ua(net.user_agent())
     try:
         with sync_playwright() as p:
             ctx = None
-            for channel in ("chrome", None):     # real Chrome if installed
-                try:
-                    ctx = p.chromium.launch_persistent_context(
-                        profile, headless=True, channel=channel, args=args,
-                        locale="en-CA", user_agent=ua,
-                        viewport={"width": 1366, "height": 900})
+            # Chromium's own sandbox stays ON: it renders hostile pages.
+            # --no-sandbox only when no sandboxed launch starts (root, or a
+            # kernel that forbids unprivileged user namespaces), and said so.
+            for extra in ([], ["--no-sandbox"]):
+                for channel in ("chrome", None):  # real Chrome if installed
+                    try:
+                        ctx = p.chromium.launch_persistent_context(
+                            profile, headless=True, channel=channel,
+                            args=args + extra, locale="en-CA", user_agent=ua,
+                            viewport={"width": 1366, "height": 900})
+                        break
+                    except Exception:  # noqa: BLE001 - channel missing: next
+                        continue
+                if ctx is not None:
+                    if extra:
+                        _warn_unsandboxed()
                     break
-                except Exception:  # noqa: BLE001 - channel missing: try next
-                    continue
             if ctx is None:
                 log.warning("browser launch failed for %s: no chromium "
                             "channel started (profile %s)", host, profile)
                 return None
             try:
+                # Politeness covers the page's subresources too: the article
+                # HTML is all we read, so images/media/fonts are never
+                # fetched (a page view used to pull dozens, unpaced). Scripts
+                # and XHR still load - the challenge itself runs on them.
+                ctx.route("**/*", _route_subresource)
                 ctx.add_init_script(
                     "Object.defineProperty(navigator,'webdriver',"
                     "{get:()=>undefined});")

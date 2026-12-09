@@ -6,9 +6,15 @@ from rssgate import db, imgstore, maint
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 5000
 
 
-def _file(d, name):
+def _file(d, name, age_s=7200):
+    """Cache files are written OLD by default: prune_orphans spares files
+    younger than ORPHAN_GRACE_S (a reference may be in flight)."""
+    import os
+    import time
     f = d / name
     f.write_bytes(PNG)
+    t = time.time() - age_s
+    os.utime(f, (t, t))
     return f
 
 

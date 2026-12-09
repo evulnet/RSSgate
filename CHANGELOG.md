@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.94.2] — 2026-12-09 - code-review follow-ups: politer browser rung, honest token accounting, no re-billing on un-hide
+
+- **Header retry no longer costs 20 s per post.** Rung 2 of the bot-check
+  ladder sleeps a worker for `fetch.challenge_retry_seconds`; on a site where
+  it keeps failing, that was 20 s on every article. A failed retry now skips
+  that host for an hour (one sleep per host per hour); a retry that works
+  keeps being used.
+- **Chromium is politer and safer.** It launches with its own sandbox on;
+  `--no-sandbox` is only a fallback (logged once) when no sandboxed launch
+  starts. Images, video and fonts are never requested - we read the HTML,
+  so a page view is the document and its scripts, not dozens of unpaced
+  asset hits (real-Chromium test, ui tier).
+- **Every answered LLM call is billed**, including refusals ("cannot
+  produce a digest"), which went unlogged.
+- **An empty digest goes through `fail()`**: reasoned ("the model returned
+  an empty digest"), counted, retried up to `summarizer.max_retries`. It
+  used to become `error` with no message and no retry.
+- **Un-hiding does not re-bill.** Turning the sponsored filter off (or
+  un-blocking a category) returns already-digested posts as `ready` at zero
+  tokens; only undigested posts re-queue. Turning the sponsored filter off
+  no longer un-hides category-blocked posts.
+- **Orphan prune can't race a worker.** Files younger than an hour are
+  spared (a worker stores the image before it writes the reference), and a
+  cache hit touches the file so reuse gets the same window.
+- **Page-only feeds are probe-gated** like Auto ones: after three bot checks
+  in a row they stop fetching every queued post through the whole ladder
+  (the daily re-queue made that up to 50 fetches) and probe one page.
+
+Each fix has a test in `tests/test_review_items.py`, canaried red against
+the pre-fix module. Docs: AGENTS (ladder, browser.py, invariants 5 and 7,
+billing rule), README, API.md, and the site.
+
 ## [0.94.1] — 2026-12-09 - category chips load again (56 s -> 0.05 s), plus a guard against shipping a broken reader
 
 The sidebar's Post/Feed Category chips were empty after a reload. Nothing

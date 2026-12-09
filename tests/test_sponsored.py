@@ -90,7 +90,15 @@ def test_api_toggle_and_hidden_count(client):
     assert client.get("/api/feeds").get_json()[0]["hidden_count"] == 1
     r = client.put(f"/api/feeds/{fid}", json={"hide_sponsored": True}).get_json()
     assert r["hide_sponsored"] == 1
-    # turning it off re-queues hidden items
+    # turning it off brings hidden items back; this one already holds a
+    # digest, so it returns READY at zero tokens (v0.94.2: it used to be
+    # re-queued and digested again)
+    client.put(f"/api/feeds/{fid}", json={"hide_sponsored": False})
+    assert conn.execute("SELECT status FROM articles WHERE feed_id=?", (fid,)).fetchone()["status"] == "ready"
+    # an undigested sponsored post goes back to the queue instead
+    client.put(f"/api/feeds/{fid}", json={"hide_sponsored": True})
+    conn.execute("UPDATE articles SET status='hidden', summary=NULL WHERE feed_id=?", (fid,))
+    conn.commit()
     client.put(f"/api/feeds/{fid}", json={"hide_sponsored": False})
     assert conn.execute("SELECT status FROM articles WHERE feed_id=?", (fid,)).fetchone()["status"] == "pending"
     # v0.44 default hides untranscribed from the stream; show them to assert

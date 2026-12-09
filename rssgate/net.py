@@ -53,6 +53,11 @@ _llm_factory = None          # set by serve: () -> LLMClient, for browser rescue
 _jar_lock = threading.Lock()
 _jar: dict[str, dict[str, str]] = {}      # host -> {cookie name: value}
 _browser_last: dict[str, float] = {}      # host -> monotonic of last launch
+# host -> monotonic until which the header retry (rung 2) is skipped: it
+# just failed there. Rung 2 SLEEPS a scheduler worker (challenge_retry,
+# 20 s); a site that keeps challenging used to cost 20 s on EVERY post.
+RETRY_SKIP_S = 3600.0
+_retry_useless: dict[str, float] = {}
 
 
 def _store_cookie(host: str, name: str, value: str) -> None:
@@ -224,14 +229,20 @@ def get(url: str, headers: dict | None = None, recover: str = "full",
         return resp
     if _cfg["challenge_retry"] <= 0 or recover == "none":
         return resp                        # unconfigured (hermetic tests): 1 request
-    time.sleep(min(_cfg["challenge_retry"], 120.0))
-    pace(url)
-    retry_headers = dict(BROWSER_HEADERS)
-    retry_headers.update(headers or {})
-    resp2 = _send(url, retry_headers, dict(kw))
-    _store_cookies(host_of(url), resp2)
-    if not _blocked(resp2):
-        return resp2
+    host = host_of(url)
+    resp2 = resp
+    if time.monotonic() >= _retry_useless.get(host, 0.0):
+        time.sleep(min(_cfg["challenge_retry"], 120.0))
+        pace(url)
+        retry_headers = dict(BROWSER_HEADERS)
+        retry_headers.update(headers or {})
+        resp2 = _send(url, retry_headers, dict(kw))
+        _store_cookies(host, resp2)
+        if not _blocked(resp2):
+            _retry_useless.pop(host, None)
+            return resp2
+        # one wasted sleep per host per RETRY_SKIP_S, not one per post
+        _retry_useless[host] = time.monotonic() + RETRY_SKIP_S
     if _cfg["browser_fallback"] and recover == "full":
         browsed = browser_get(url)
         if browsed is not None and not is_challenge(browsed):

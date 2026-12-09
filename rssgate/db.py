@@ -431,9 +431,12 @@ def hide_blocked_categories(conn, feed_id: int) -> int:
     return n
 
 
-def requeue_unblocked(conn, feed_id: int) -> int:
+def requeue_unblocked(conn, feed_id: int,
+                      keep_sponsored_hidden: bool = True) -> int:
     """After (un)blocking categories: hidden rows that no longer hit the
-    block list (and are not sponsored-hidden) go back to the queue."""
+    block list (and are not sponsored-hidden) come back. Rows that already
+    hold a digest (hidden AFTER digesting: sponsored digest, ready-sweep,
+    smart block) return 'ready' at zero tokens; the rest are re-queued."""
     feed = get_feed(conn, feed_id)
     if not feed:
         return 0
@@ -446,12 +449,13 @@ def requeue_unblocked(conn, feed_id: int) -> int:
         cats = {c.casefold() for c in parse_categories(a["categories"])}
         if cats & blocked:
             continue
-        if (feed["hide_sponsored"] and
+        if (keep_sponsored_hidden and feed["hide_sponsored"] and
                 (is_sponsored(a["title"], a["link"]) or
                  SPONSORED_DIGEST_RE.search((a["summary"] or "")[:400]))):
             continue
-        conn.execute("UPDATE articles SET status='pending' WHERE id=?",
-                     (a["id"],))
+        conn.execute("UPDATE articles SET status=? WHERE id=?",
+                     ("ready" if (a["summary"] or "").strip() else "pending",
+                      a["id"]))
         n += 1
     conn.commit()
     return n
@@ -1112,10 +1116,10 @@ def set_status(conn, ids, status: str) -> int:
 
 
 def unhide_feed(conn, feed_id: int) -> int:
-    n = conn.execute("UPDATE articles SET status='pending'"
-                     " WHERE feed_id=? AND status='hidden'", (feed_id,)).rowcount
-    conn.commit()
-    return n
+    """Sponsored filter switched OFF: its hidden posts come back - but not
+    the category-blocked ones (they used to), and a post that already has
+    a digest returns READY (re-queueing it re-billed the LLM)."""
+    return requeue_unblocked(conn, feed_id, keep_sponsored_hidden=False)
 
 
 def retry_article(conn, aid: int) -> bool:

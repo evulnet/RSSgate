@@ -267,20 +267,23 @@ Every request to a feed, article or image host goes through one place
   1. a browser-like User-Agent plus a per-site cookie jar (Cloudflare's
      `__cf_bm` cookie is echoed back, as a browser would);
   2. after `fetch.challenge_retry_seconds` (20; 0 disables) one retry with a
-     full set of browser headers;
+     full set of browser headers. If that retry fails on a site, it is skipped
+     there for an hour;
   3. `fetch.browser_fallback` (on by default): the page is opened in headless
      Chromium with a persistent per-site profile (`fetch.browser_profile_dir`),
      automation markers hidden, cookie/consent walls dismissed by rules, and,
      when `fetch.llm_rescue` is on, up to `fetch.rescue_max_steps` steps where
      the model may only click a button text that exists on the page, wait, or
      give up. It can never type or submit anything. At most one browser launch
-     per site every 10 minutes.
+     per site every 10 minutes. Chromium keeps its own sandbox on, and it
+     fetches the page and its scripts only: images, video and fonts are never
+     downloaded.
 
   Step 3 needs Playwright and a Chromium build (the optional install line in
   Quick start); without them it is skipped and a warning is logged once.
   When every step fails, the post is shown from the feed's own text, labelled
   **feed excerpt**, and the page is retried later (after 6 h, 24 h, 72 h).
-  After three checks in a row an Auto feed stops requesting pages and probes
+  After three checks in a row a feed (Auto or page-only) stops requesting pages and probes
   once a day. Feeds that keep hitting checks get a **browser-check site**
   badge in the admin panel. Some checks (TechPowerUp's fingerprint firewall)
   still don't pass.
@@ -339,7 +342,9 @@ never enter your reader — and never reach the LLM either:
    kept in the DB for audit).
 
 Hidden articles are excluded from the viewer and stats; un-ticking the flag
-re-queues them. Detection is intentionally conservative — it errs toward
+brings them back: posts that were already digested return straight away (no
+new LLM call), the rest re-enter the queue. Posts hidden by a category block
+stay hidden. Detection is intentionally conservative — it errs toward
 *showing* articles.
 
 ## Endless reader, resume & read state
