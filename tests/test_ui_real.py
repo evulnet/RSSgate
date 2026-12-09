@@ -738,6 +738,47 @@ def test_header_fits_with_every_pip_showing(ui_server, browser, width):
     pg.close()
 
 
+def test_filter_state_stays_in_sync_across_windows(ui_server, browser):
+    """Installed app window + browser tab share localStorage, so they share
+    the filters - but each drew its chips once. Clearing a category in one
+    left it highlighted in the other while that window's loads came back
+    unfiltered, and a tap there wrote its stale selection back (a cleared
+    Movies returned with PS5). Two pages, ONE context = two windows."""
+    from rssgate import db
+    fid = _mkfeed("xwin")
+    cat = f"xwin{fid}"
+    aid = _seed_article(fid, "x1", title="cross window probe")
+    conn = db.connect(UI_DB)
+    conn.execute("UPDATE articles SET categories=? WHERE id=?", (cat, aid))
+    conn.commit(); conn.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    errors = []
+    A = ctx.new_page(); A.on("pageerror", lambda e: errors.append(str(e)))
+    A.goto(ui_server, wait_until="networkidle")
+    A.evaluate(f"() => localStorage.setItem('rssgate.pcats', JSON.stringify(['{cat}']))")
+    A.reload(wait_until="networkidle")
+    B = ctx.new_page(); B.on("pageerror", lambda e: errors.append(str(e)))
+    B.goto(ui_server, wait_until="networkidle")
+    active = "() => [...document.querySelectorAll('#cat-filter .chip.active')].map(b => b.dataset.cat)"
+    assert B.evaluate(active) == [cat]
+
+    A.click("#cat-filter .chip[data-cat='']")              # A clears
+    B.wait_for_function(active.replace("() =>", "() => (") + ").join() === ''",
+                        timeout=5000)                    # B follows
+    assert B.evaluate("() => localStorage.getItem('rssgate.pcats')") == "[]"
+
+    # a tap in a window whose box predates a change must use the LIVE store
+    B.evaluate(f"() => localStorage.setItem('rssgate.pcats', JSON.stringify(['{cat}']))")
+    B.reload(wait_until="networkidle")                   # box drawn with [cat]
+    B.evaluate("() => localStorage.setItem('rssgate.pcats', '[]')")  # no event here
+    B.click(f"#cat-filter .chip[data-cat='{cat}']")
+    assert B.evaluate("() => localStorage.getItem('rssgate.pcats')") == f'["{cat}"]', \
+        "the tap toggled the stale draw-time selection"
+    B.evaluate("() => localStorage.setItem('rssgate.pcats', '[]')")
+    assert errors == []
+    ctx.close()
+
+
 def test_refresh_button_drives_the_rail(ui_server, browser):
     """Clicking the header refresh button animates the rail for the whole
     poll window (the miss: v0.44 rail only watched article fetches)."""

@@ -535,6 +535,12 @@ renderCardPng(a, {style, width})   load hero + QR bitmaps, build env, DPR=2
   tier shares one DB, so the real number is other tests' unread posts) and use
   `wait_for_function` for the hidden state - `wait_for_selector("[hidden]")`
   waits for *visible* and can never resolve.
+  **Filters are shared across windows:** mode/since/feed/pcats/fcats live
+  in localStorage, which an installed app window and a browser tab share.
+  Each window must follow the others (`storage` listener -> redraw sidebar
+  + `restart(true)`), and chip handlers read the LIVE store at click time,
+  never the draw-time `sel` (v0.93.10; a stale window re-added a cleared
+  "Movies" filter - `test_filter_state_stays_in_sync_across_windows`).
   **Sidebar scoping is a helper, not a click:** `pg.click(li)` can land on a
   node the debounced feed-sync just replaced, leaving the stream UNscoped and
   the probe card past page 1 of the shared tier (bit the chip, both copy-link

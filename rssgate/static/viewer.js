@@ -1361,7 +1361,10 @@
       b.addEventListener('click', () => {
         if (b.dataset.more) { boxExpanded[boxId] = true; renderChips(); return; }
         const name = b.dataset.cat;
-        let sel2 = name ? [...sel] : [];
+        // LIVE store, not the draw-time `sel`: another window of this
+        // browser may have changed the shared filter since this box was
+        // drawn (a stale PS5 tap once silently re-added a cleared Movies)
+        let sel2 = name ? [...store[storeKey]] : [];
         if (!name) sel2 = [];                                    // All clears box
         else if (sel2.includes(name)) sel2 = sel2.filter(x => x !== name);
         else sel2.push(name);
@@ -1458,6 +1461,31 @@
     cursor = { ts: this.dataset.resume, id: +this.dataset.resumeId };
     window.scrollTo(0, 0);
     loadNext();
+  });
+
+  // ---- other windows of this browser share the filter state ------------
+  // localStorage is per-origin, so an installed app window and a browser
+  // tab read the SAME mode/feed/category filters - but each drew its
+  // sidebar once. Clearing "Movies" in one left it highlighted in the
+  // other while that window's loads (which read the store live) came back
+  // unfiltered. The storage event fires only in the OTHER windows: follow
+  // the change, redraw the sidebar, and restart the stream so cards and
+  // chips agree.
+  const SHARED = ['rssgate.mode', 'rssgate.since', 'rssgate.feed',
+                  'rssgate.pcats', 'rssgate.fcats'];
+  let syncTimer = 0;
+  addEventListener('storage', e => {
+    if (e.key !== null && !SHARED.includes(e.key)) return;
+    clearTimeout(syncTimer);             // one click can write several keys
+    syncTimer = setTimeout(() => {
+      $('mode-new').classList.toggle('active', store.mode === 'new');
+      $('mode-since').classList.toggle('active', store.mode === 'since');
+      $('since-ctrl').hidden = store.mode !== 'since';
+      $('since-date').value = store.since;
+      renderFeedFilter().catch(() => {});
+      renderChips().catch(() => {});
+      if (!bootFailed) restart(true);
+    }, 150);
   });
 
   // offline wiring: replay on every wake-up (the online event lies asleep),

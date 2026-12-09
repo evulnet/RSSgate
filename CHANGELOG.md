@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.93.10] — 2026-12-09 - filters stay in sync across windows
+
+Reported: "12 unread under HF Trending, but clicking it says I'm all
+caught up", and then "All made posts visible but Movies still looks
+selected". The server was right throughout (the log showed the browser
+asking for `feed_id=7&category=Movies`, and HF Trending has no Movies
+posts). The bug was in the reader: mode, feed and category filters live
+in localStorage, which every window of the browser shares (an installed
+app window plus a tab), but each window drew its sidebar once. Clearing
+Movies in one window left it highlighted in the other, whose loads read
+the store live and came back unfiltered; and a chip tap there toggled
+its stale draw-time selection and wrote it back (the log's
+`Movies&PS5` request re-added a cleared filter).
+
+- Chip taps read the live store, not the selection captured when the
+  box was drawn.
+- A `storage` listener follows filter changes made in other windows:
+  mode buttons, date, feed list and chips redraw, and the stream
+  restarts so cards and chips agree.
+- Browser test with two pages in one context (= two windows); both
+  halves canaried red.
+
+Not changed (open question to the owner): a feed's unread pill still
+ignores an active category filter, and an empty filtered stream does not
+say a filter is on.
+
 ## [0.93.9] — 2026-12-03 - blocked feeds' fail queue actually retries pages
 
 The gizmodo fail queue was backing up (7 errors, all "site serves a bot
