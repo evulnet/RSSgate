@@ -160,6 +160,13 @@ body { margin:0; background:var(--bg); color:var(--text);
 .end-sub { color:var(--muted); margin:0 0 10px; }
 .date-jump { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
 .empty-hint { text-align:center; color:var(--muted); margin-top:60px; }
+/* an active category filter explains an empty or ended stream (the
+   sidebar pill counts the whole feed, so "12 unread" + nothing shown
+   looked broken) */
+.filter-note { border:1px solid var(--line); border-radius:12px;
+  padding:12px 16px; margin:0 0 18px; }
+.filter-note p { margin:0 0 10px; }
+.filter-note b { color:var(--accent); }
 
 input,select,textarea,button { font:inherit; color:var(--text); }
 input[type=text],input:not([type]),input[type=password],input[type=number],input[type=date],

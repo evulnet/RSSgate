@@ -779,6 +779,49 @@ def test_filter_state_stays_in_sync_across_windows(ui_server, browser):
     ctx.close()
 
 
+def test_active_category_filter_explains_an_empty_stream(ui_server, browser):
+    """The HF Trending report: the pill said 12 unread, a leftover "Movies"
+    chip filtered the feed to nothing, and the reader showed the generic
+    end banner. A category filter must say so where the stream ends, offer
+    Clear filter, and never show the "add some feeds" hint."""
+    from rssgate import db
+    fid = _mkfeed("fnote")
+    tag = f"fnote{fid}"
+    aid = _seed_article(fid, "n1", title="filter note probe")
+    conn = db.connect(UI_DB)
+    conn.execute("UPDATE articles SET categories=? WHERE id=?", (tag, aid))
+    conn.commit(); conn.close()
+    pg = _new_page(browser, viewport={"width": 1280, "height": 900})
+    pg.goto(ui_server, wait_until="networkidle")
+    pg.evaluate(f"""() => {{ localStorage.setItem('rssgate.feed', '{fid}');
+        localStorage.setItem('rssgate.pcats', JSON.stringify(['Movies<i>']));
+        localStorage.setItem('rssgate.mode', 'new'); }}""")
+    pg.reload(wait_until="networkidle")
+    pg.wait_for_selector("#filter-note:not([hidden])", timeout=5000)
+    txt = pg.inner_text("#filter-note-text")
+    assert "Nothing here matches" in txt and "Movies<i>" in txt, txt   # escaped
+    assert pg.is_hidden("#empty-hint"), "the add-feeds hint lies under a filter"
+    assert pg.locator("#stream .card").count() == 0
+
+    pg.click("#filter-clear")
+    pg.wait_for_selector(".card:has-text('filter note probe')", timeout=5000)
+    assert pg.evaluate("() => localStorage.getItem('rssgate.pcats')") == "[]"
+    pg.wait_for_function("() => document.getElementById('filter-note').hidden"
+                         " || document.getElementById('end-banner').hidden",
+                         timeout=5000)
+
+    # a filter that matches: the stream ends with the cards AND the note
+    pg.evaluate(f"() => localStorage.setItem('rssgate.pcats', JSON.stringify(['{tag}']))")
+    pg.reload(wait_until="networkidle")
+    pg.wait_for_selector(".card:has-text('filter note probe')", timeout=5000)
+    pg.wait_for_selector("#filter-note:not([hidden])", timeout=5000)
+    assert "showing only" in pg.inner_text("#filter-note-text")
+    pg.evaluate("() => { localStorage.setItem('rssgate.pcats', '[]');"
+                " localStorage.setItem('rssgate.feed', ''); }")
+    assert pg.errors == []
+    pg.close()
+
+
 def test_refresh_button_drives_the_rail(ui_server, browser):
     """Clicking the header refresh button animates the rail for the whole
     poll window (the miss: v0.44 rail only watched article fetches)."""

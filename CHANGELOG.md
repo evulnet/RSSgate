@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.94.0] — 2026-12-09 - the stream says when a category filter is hiding posts
+
+Follow-up to the HF Trending report: a feed's pill counted 12 unread, a
+leftover "Movies" chip filtered the feed down to nothing, and the reader
+showed the generic "You've seen it all" banner (plus, on an empty view,
+"No articles yet - add some feeds"). Now, whenever a Post or Feed
+Category chip is on and the stream ends or comes back empty, the end of
+the stream says what is filtering it ("Nothing here matches the filter:
+only posts tagged **Movies**." / "Filtered: showing only ...") with a
+**Clear filter** button that drops every category chip and reloads the
+stream. The add-feeds hint no longer appears under a filter. Category
+names are escaped. Browser test covers empty, cleared and matching
+filters; canaried red.
+
+Unchanged by design: sidebar unread pills still count the whole feed,
+not the filtered view.
+
 ## [0.93.10] — 2026-12-09 - filters stay in sync across windows
 
 Reported: "12 unread under HF Trending, but clicking it says I'm all

@@ -380,7 +380,8 @@
     if (!data || !Array.isArray(data.items)) return;
     if (!started) {
       started = true;
-      if (!data.items.length) $('empty-hint').hidden = false;
+      // "add some feeds" is wrong when a category filter emptied the view
+      if (!data.items.length && !filterDesc()) $('empty-hint').hidden = false;
     }
     // priority mode shuffles rows as read-state changes mid-scroll;
     // keyset drift is real, so the client de-dupes by id.
@@ -407,8 +408,30 @@
     if (document.body.scrollHeight <= window.innerHeight + 200) loadNext();
   }
 
+  // What the category chips are hiding, as words; '' when no chip is on.
+  function filterDesc() {
+    const q = xs => xs.map(x => `<b>${esc(x)}</b>`).join(', ');
+    const parts = [];
+    if (store.pcats.length) parts.push(`posts tagged ${q(store.pcats)}`);
+    if (store.fcats.length) parts.push(`feeds labelled ${q(store.fcats)}`);
+    return parts.join(' from ');
+  }
+  function showFilterNote() {
+    const desc = filterDesc();
+    $('filter-note').hidden = !desc;
+    if (!desc) return;
+    $('filter-note-text').innerHTML = stream.querySelector('.card')
+      ? `Filtered: showing only ${desc}.`
+      : `Nothing here matches the filter: only ${desc}.`;
+  }
+  $('filter-clear').addEventListener('click', () => {
+    store.pcats = []; store.fcats = [];
+    renderChips().catch(() => {});
+    restart(true);
+  });
   function showEnd() {
     endBanner.hidden = false;
+    showFilterNote();
     if (store.mode === 'since' || order === 'oldest') {
       $('end-new').hidden = true; $('end-since').hidden = false;
       $('end-since-text').textContent = store.mode === 'since'

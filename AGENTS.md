@@ -535,6 +535,11 @@ renderCardPng(a, {style, width})   load hero + QR bitmaps, build env, DPR=2
   tier shares one DB, so the real number is other tests' unread posts) and use
   `wait_for_function` for the hidden state - `wait_for_selector("[hidden]")`
   waits for *visible* and can never resolve.
+  **A filtered stream says so (v0.94.0):** with any category chip on, an
+  ended or empty stream shows `#filter-note` ("Filtered: showing only..."
+  / "Nothing here matches the filter...") + `#filter-clear`, and never the
+  add-feeds `#empty-hint`. Pills still count the whole feed - the note is
+  what reconciles "12 unread" with an empty view.
   **Filters are shared across windows:** mode/since/feed/pcats/fcats live
   in localStorage, which an installed app window and a browser tab share.
   Each window must follow the others (`storage` listener -> redraw sidebar
