@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.94.1] — 2026-12-09 - category chips load again (56 s -> 0.05 s), plus a guard against shipping a broken reader
+
+The sidebar's Post/Feed Category chips were empty after a reload. Nothing
+errored: `/api/categories?viewer=1` took 40-56 s on the live database
+because `db.category_list` ran one `COUNT(*) ... LIKE` scan per category -
+O(tags x posts), 3,095 post tags x 6,405 posts. It has always been
+quadratic; the tag count (mostly one news feed's tag soup) crossed the line.
+Now one pass over posts and feeds, counted in Python: 0.05 s, identical
+counts on the live data.
+
+Category membership is one rule everywhere: `cat_has()` (registered on
+every connection) backs the article filters, the per-feed category block
+and smart block, and `category_list` uses the same function. It replaced
+a `LIKE '%,x,%'` test that treated `%`/`_` in a tag as wildcards
+(`a_c` matched `abc`) and was ASCII-only case-insensitive.
+
+Guards: `tests/test_scale.py` times every reader/admin GET on a
+production-shaped DB (7k posts, 3.5k tags; budget 1.5 s each) and checks
+chip counts equal filter results; `scripts/smoke-live.py` (tier 3) loads
+the LIVE reader and admin in headless Chromium after each restart and
+fails on slow/failed API calls, page errors, or a sidebar that never
+renders. Both were canaried red against the old code (16.5 s in the test,
+48.6 s live). Release checklist step 5 now requires SMOKE OK.
+
 ## [0.94.0] — 2026-12-09 - the stream says when a category filter is hiding posts
 
 Follow-up to the HF Trending report: a feed's pill counted 12 unread, a

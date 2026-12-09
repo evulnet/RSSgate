@@ -19,6 +19,7 @@ reader and admin page. Python >= 3.11. No frontend build step: two scripts
 # restarts it; if the loop itself died, run the ensure script.
 .venv/bin/python -m pytest                     # hermetic tier, seconds
 .venv/bin/python -m pytest -m ui               # browser tier, ~1 min; REQUIRED for UI work
+.venv/bin/python scripts/smoke-live.py           # tier 3: the LIVE app, after every restart
 ```
 The live instance runs from `config.yaml` in the repo root (gitignored, has
 `host: 0.0.0.0`). After editing Python or templates, restart it: Flask caches
@@ -37,7 +38,9 @@ rssgate/
                     share width; share_title defaults OFF).
   db.py             ALL SQL. Schema + additive _migrate(). Keyset paging
                     (articles_page), claim_pending (UPDATE..RETURNING),
-                    read cursors, category SQL, delete_* return image names,
+                    read cursors, category SQL (cat_has() = the ONE
+                    membership rule, registered per connection; counts and
+                    filters both use it), delete_* return image names,
                     release_files() = immediate orphan reclaim.
                     Index idx_articles_sort matches _TS_EXPR exactly - if you
                     change the sort expression, change the index with it.
@@ -103,6 +106,9 @@ scripts/
                     an existing listener (manual start / test tier)
   ensure-serving.sh cron (*/5) watchdog for the loop; pgrep pattern is the
                     ABSOLUTE path (filmNotes' loop matches the generic one)
+  smoke-live.py     tier 3: headless Chromium vs the LIVE app (real DB) -
+                    renders feeds/cards/chips, every /api/* 2xx < 3 s.
+                    Release step 5; exit 1 = do not report "shipped".
 ```
 
 ## Invariants (never break; most are test-enforced)
@@ -604,7 +610,9 @@ renderCardPng(a, {style, width})   load hero + QR bitmaps, build env, DPR=2
    ```
    then wait ~15 s and verify with a curl of `/api/status` (and
    `ps -eo pid,args | grep "[r]ssgate"` showing ONE `-m rssgate` under ONE
-   `serve-loop.sh`). If no respawn comes, the loop is dead:
+   `serve-loop.sh`). Then **`.venv/bin/python scripts/smoke-live.py` must
+   print SMOKE OK** - green tiers on fixture data shipped a reader whose
+   chips never loaded (v0.94.0, 56 s endpoint on the real DB). If no respawn comes, the loop is dead:
    `sh scripts/ensure-serving.sh`. The server runs as `-m rssgate` on
    purpose: another project's `pkill -f run.py` killed us on 2026-10-21
    (filmNotes agent session, forensics in the session logs) - keep the
@@ -685,6 +693,13 @@ perf, docs, tests, polish. When unsure, cut smaller.
     Stub via the owning CONTEXT (`_new_page` mirrors route/unroute); never
     "fix" such a failure by disabling the SW in tests - that tests an app
     the phone never runs.
+
+20. **Fixture-sized data hides quadratic queries.** `category_list` ran one
+    LIKE scan per tag: fine at 10 tags, 56 s at 3,095 tags x 6,405 posts,
+    and the chip boxes stayed empty with no error anywhere. Every tier was
+    green. Read paths get a production-shaped timing test
+    (`tests/test_scale.py`), and a release is not done until the live smoke
+    check passes against the real DB.
 
 ## Known follow-ups (not started)
 - systemd user unit for the live server.

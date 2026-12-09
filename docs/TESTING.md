@@ -124,6 +124,24 @@ Patterns:
 - Playwright globs: `*` does not cross `/`; use `**/api/articles*`.
 - `fill()` does not fire `change`; press Tab after it.
 
+**Scale** (`test_scale.py`, part of tier 1): every GET the reader and admin
+call must answer within 1.5 s on a production-shaped database (7k posts,
+3.5k distinct tags, a dozen labelled feeds). Fixture-sized data hides
+O(n x m) queries: the chip endpoint took 56 s live while every other test
+was green (v0.94.1). A new read endpoint goes in its `ENDPOINTS` list.
+
+## Tier 3 — the live app (`scripts/smoke-live.py`, after every restart)
+
+```
+.venv/bin/python scripts/smoke-live.py      # default http://127.0.0.1:8088
+```
+
+Headless Chromium against the REAL server and database: no page/console
+errors, every `/api/*` 2xx within 3 s, and the reader actually renders
+sidebar feeds, cards (or the empty hint) and both category chip boxes.
+Read-only (never polls or marks). It prints the slowest calls and exits 1
+on failure. Tiers 1-2 prove the code; this proves the app you hand back.
+
 ## Hermetic tier conventions
 - Never touch the network: monkeypatch `rssgate.fetcher._get` /
   `requests.get`; the `client` fixture stubs LLM methods and
@@ -144,5 +162,7 @@ Patterns:
 - No pixel-diff/visual regression (baseline screenshots are a future step;
   `page.screenshot()` hooks are trivial to add to any test).
 - No real network conditions (throttling, DNS failures).
+- No production-sized data (tier 1's `test_scale.py` and tier 3 cover the
+  size gap; tier 2 seeds a few rows per test).
 - Touch is synthesized, not human — feel (resistance curves) still needs a
   thumb on glass.

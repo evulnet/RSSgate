@@ -62,6 +62,12 @@ def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    # ONE membership rule for comma-string category columns, shared by the
+    # filters (WHERE cat_has(col, ?)) and the chip counts (category_list,
+    # which runs the same _cat_member in Python): a count that disagrees
+    # with the view it opens is a bug. Replaced a LIKE '%,x,%' that treated
+    # '%'/'_' in a tag as wildcards and was ASCII-only case-insensitive.
+    conn.create_function("cat_has", 2, _cat_member, deterministic=True)
     if ":memory:" not in path:
         conn.execute("PRAGMA journal_mode=WAL")  # concurrent web + scheduler writes
     return conn
@@ -340,9 +346,19 @@ def delete_feed(conn, feed_id: int) -> None:
     conn.commit()
 
 
+def _cat_member(raw, name) -> int:
+    """Exact, case-insensitive (casefold) membership of `name` in the
+    comma-string `raw`. Registered on every connection as cat_has()."""
+    if not raw or not name:
+        return 0
+    k = str(name).strip().casefold()
+    return int(any(c.casefold() == k for c in parse_categories(raw)))
+
+
 def _cat_sql(col: str) -> str:
-    """Exact-membership test for a comma-string category column."""
-    return f"(',' || COALESCE({col},'') || ',') LIKE ('%,' || ? || ',%')"
+    """Exact-membership test for a comma-string category column (one bound
+    parameter: the category name). See _cat_member."""
+    return f"cat_has({col}, ?)"
 
 
 def _cat_post_sql() -> str:
@@ -539,26 +555,39 @@ def category_list(conn) -> dict:
     counts, case-insensitive (modal spelling wins), zero-count omitted:
       'post': categories declared BY the posts themselves,
       'feed': categories the USER assigned to feeds (counts cover that feed's
-              posts). A post can appear in both boxes' result sets."""
-    def grouped(rows_sql, where_sql):
-        variants = _variant_map(r["c"] for r in conn.execute(rows_sql))
-        out = []
-        for k in sorted(variants):
-            cnt = conn.execute(
-                "SELECT COUNT(*) c FROM articles a JOIN feeds f"
-                " ON f.id=a.feed_id"
-                " WHERE a.status != 'hidden' AND " + where_sql,
-                (k,)).fetchone()["c"]
-            if cnt:
-                out.append({"name": variants[k], "count": cnt})
-        return out
+              posts). A post can appear in both boxes' result sets.
 
-    return {
-        "post": grouped("SELECT categories c FROM articles"
-                        " WHERE categories != ''", _cat_post_sql()),
-        "feed": grouped("SELECT categories c FROM feeds"
-                        " WHERE categories != ''", _cat_feed_sql()),
-    }
+    ONE pass over articles + feeds, counted in Python with the same
+    casefold rule as cat_has(). It used to run a COUNT(*) LIKE scan per
+    category: O(tags x articles), 40-56 s at 3,095 tags x 6,405 posts, and
+    the sidebar chips sat empty until it answered (v0.94.1,
+    tests/test_scale.py)."""
+    from collections import Counter
+    post_rows = conn.execute(
+        "SELECT categories, status FROM articles WHERE categories != ''"
+    ).fetchall()
+    post_variants = _variant_map(r["categories"] for r in post_rows)
+    post_counts: Counter = Counter()
+    for r in post_rows:
+        if r["status"] != "hidden":
+            post_counts.update({c.casefold() for c in
+                                parse_categories(r["categories"])})
+    feeds = conn.execute(
+        "SELECT f.categories, COUNT(a.id) n FROM feeds f"
+        " LEFT JOIN articles a ON a.feed_id=f.id AND a.status != 'hidden'"
+        " WHERE f.categories != '' GROUP BY f.id").fetchall()
+    feed_variants = _variant_map(r["categories"] for r in feeds)
+    feed_counts: Counter = Counter()
+    for r in feeds:
+        for c in {c.casefold() for c in parse_categories(r["categories"])}:
+            feed_counts[c] += r["n"]
+
+    def listed(variants, counts):
+        return [{"name": variants[k], "count": counts[k]}
+                for k in sorted(variants) if counts[k]]
+
+    return {"post": listed(post_variants, post_counts),
+            "feed": listed(feed_variants, feed_counts)}
 
 
 def all_categories(conn) -> list[dict]:
