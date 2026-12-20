@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.94.3] — 2026-12-20 - truthful model picker and a working Mistral opt-out
+
+- The admin model dropdown now preserves the saved model when the server no
+  longer advertises it, labelling it **(saved; unavailable)** instead of
+  silently displaying **auto**. Loading the admin does not rewrite config;
+  choosing auto still autosaves an empty `llm.model`.
+- `PUT /api/config` now replaces the free-form `llm.extra_body` object as a
+  whole. Sending `{}` really clears the default `chat_template_kwargs`, which
+  Mistral tokenizers reject with HTTP 400; ordinary deep merges are unchanged.
+  This makes the request compatible with the Mistral endpoint. It omits the
+  reasoning toggle; we do not claim a separate Mistral reasoning control.
+- Added a red-first browser test for the stale-model dropdown and a hermetic
+  API test for clearing `extra_body`.
+
 ## [0.94.2] — 2026-12-09 - code-review follow-ups: politer browser rung, honest token accounting, no re-billing on un-hide
 
 - **Header retry no longer costs 20 s per post.** Rung 2 of the bot-check

@@ -607,6 +607,11 @@ def create_app(config_path: str, conn=None, scheduler=None) -> Flask:
             patch["summarizer"]["system_prompt"] += " Length target: {length}."
         current = load_config(config_path)
         merged = _merge(current, patch)
+        # extra_body is free-form JSON, not a collection of deep-mergeable
+        # settings: an explicit {} must clear the default chat_template_kwargs
+        # (Mistral tokenizers reject that parameter).
+        if "extra_body" in patch.get("llm", {}):
+            merged["llm"]["extra_body"] = patch["llm"]["extra_body"]
         merged.setdefault("llm", {}).pop("api_key_set", None)
         save_config(merged, config_path)
         from . import net

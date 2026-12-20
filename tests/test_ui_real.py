@@ -2151,6 +2151,40 @@ def test_former_save_button_fields_autosave(ui_server, browser):
     pg.close()
 
 
+def test_admin_model_dropdown_keeps_a_stale_saved_model(ui_server, browser):
+    """A model that disappeared from the server must not look like auto.
+    The select has to show the saved value until the user chooses otherwise."""
+    pg = _new_page(browser, viewport={"width": 1280, "height": 900})
+    puts = []
+
+    def config_route(route):
+        if route.request.method == "PUT":
+            puts.append(route.request.post_data)
+            route.fulfill(json={"ok": True})
+            return
+        response = route.fetch()
+        data = response.json()
+        data.setdefault("llm", {})["model"] = "retired-model"
+        route.fulfill(status=response.status, content_type="application/json",
+                      body=json.dumps(data))
+    pg.route("**/api/config", config_route)
+    pg.route("**/api/models", lambda r: r.fulfill(json={
+        "models": ["nemochonk-nano"], "current": "retired-model"}))
+    pg.goto(ui_server + "/admin#sec-llm", wait_until="networkidle")
+    pg.wait_for_function("""() => {
+      const s = document.getElementById('cfg-model');
+      return s && s.options.length > 1;
+    }""")
+    assert pg.input_value("#cfg-model") == "retired-model"
+    assert "retired-model" in pg.locator("#cfg-model").inner_text()
+    assert puts == [], "loading the admin must not silently rewrite the model"
+    pg.select_option("#cfg-model", "")
+    pg.wait_for_selector("label:has(#cfg-model).cfg-ok", timeout=5000)
+    assert json.loads(puts[-1]) == {"llm": {"model": ""}}
+    assert pg.errors == []
+    pg.close()
+
+
 def test_share_icons_are_tappable_and_proportioned(ui_server, browser):
     """Both share buttons are real tap targets (>=28px), the tall icon is
     upright and the wide one only a little wide (not a letterbox)."""
