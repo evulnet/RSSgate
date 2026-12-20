@@ -460,6 +460,16 @@ renderCardPng(a, {style, width})   load hero + QR bitmaps, build env, DPR=2
   The nav spy is visual only; it never scrolls the page.
 - Deep links `/admin#sec-*` are re-applied after the initial async renders
   (page height changes); viewer pips link to `#sec-queue` / `#sec-failures`.
+- Model picker truthfulness: `loadConfig` keeps the saved `llm.model` even
+  when `/api/models` no longer advertises it, marking it `(saved; unavailable)`
+  rather than silently showing `auto`. `auto` means the saved value is actually
+  empty; choosing it must fire the normal single-field autosave. A missing or
+  failed model-list endpoint must not manufacture an auto selection either.
+- `llm.extra_body` is free-form JSON with replacement semantics in
+  `PUT /api/config`: an explicit `{}` clears the default
+  `chat_template_kwargs` (needed by Mistral tokenizers), while ordinary
+  nested config sections still deep-merge. Omitting that option makes the
+  request compatible; it is not a claim of a Mistral reasoning switch.
 - Card meta row: `.card-meta` is a wrapping flex row; the timestamp and both
   share buttons live in `.meta-actions` (one group, `order:1`, `flex:none`).
   Anything new on that row goes inside the group or before it - never
@@ -723,6 +733,17 @@ perf, docs, tests, polish. When unsure, cut smaller.
     green. Read paths get a production-shaped timing test
     (`tests/test_scale.py`), and a release is not done until the live smoke
     check passes against the real DB.
+
+## Testing limitations / unverified
+- 2026-12-20: the model-dropdown browser regression and two full Chromium
+  tier runs passed. A synthetic screenshot was captured, but this interface
+  could not display it for visual review; DOM state was checked instead
+  (`retired-model`, `(saved; unavailable)`).
+- Mistral compatibility was verified with `extra_body: {}` and a test prompt
+  returning `OK`. A guaranteed no-reasoning mode was not verified; the
+  Mistral tokenizer rejects the injected `chat_template_kwargs` in this setup.
+- Articles already marked `error` by the old Mistral 400s were not mass
+  re-queued. That is a separate owner decision, not part of the config fix.
 
 ## Known follow-ups (not started)
 - systemd user unit for the live server.

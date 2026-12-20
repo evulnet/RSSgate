@@ -97,6 +97,17 @@ def test_config_api_masks_key_and_persists(client, tmp_path):
     assert "sk-key" in plain  # stored on disk, masked to browser
 
 
+def test_config_api_can_clear_extra_body(client):
+    """An empty JSON object is a real replacement for this free-form field.
+    Deep-merging it would leave chat_template_kwargs behind (Mistral 400s)."""
+    before = client.get("/api/config").get_json()
+    assert before["llm"]["extra_body"], "fixture should start with the local default"
+    r = client.put("/api/config", json={"llm": {"extra_body": {}}})
+    assert r.status_code == 200
+    assert r.get_json()["llm"]["extra_body"] == {}
+    assert client.get("/api/config").get_json()["llm"]["extra_body"] == {}
+
+
 def test_usage_and_status(client):
     conn = client.conn
     from rssgate import db

@@ -336,7 +336,7 @@ async function loadConfig() {
   $('cfg-provider').value = cfg.llm.provider;
   $('cfg-base-url').value = cfg.llm.base_url || '';
   $('cfg-api-key').placeholder = cfg.llm.api_key_set ? '(unchanged)' : 'not set';
-  $('cfg-model').value = cfg.llm.model || '';
+  const savedModel = cfg.llm.model || '';
   $('cfg-model-discover').value = cfg.llm.model_discover || '';
   $('cfg-extra-body').value = JSON.stringify(cfg.llm.extra_body ?? {}, null, 1);
   $('cfg-feed-min').value = cfg.polling.feed_interval_minutes;
@@ -364,13 +364,26 @@ async function loadConfig() {
   $('cfg-max-chars').value = cfg.summarizer.max_input_chars;
   $('cfg-concurrency').value = cfg.summarizer.concurrency ?? 2;
   $('cfg-prompt').value = cfg.summarizer.system_prompt;
+  const paintModels = (models, note = '') => {
+    const available = Array.isArray(models) ? models : [];
+    const names = available.slice();
+    if (savedModel && !available.includes(savedModel)) names.unshift(savedModel);
+    const sel = $('cfg-model');
+    sel.innerHTML = [''].concat(names).map(x => {
+      const stale = x && !available.includes(x);
+      const label = x ? x + (stale ? ' (saved; unavailable)' : '') : 'auto';
+      return `<option value="${esc(x)}"${x === savedModel ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+    sel.value = savedModel;
+    sel.title = note;
+  };
+  paintModels([]);
   try {
     const m = await api('/api/models');
-    const sel = $('cfg-model'); const cur = sel.value;
-    sel.innerHTML = '<option value="">auto</option>' +
-      m.models.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('');
-    if (m.error) sel.title = m.error;
-  } catch { /* endpoint down */ }
+    paintModels(m.models, m.error || '');
+  } catch {
+    paintModels([], 'model list unavailable');
+  }
 }
 
 // Display & sharing widths: autosave (single-key ui patch)

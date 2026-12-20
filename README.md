@@ -108,7 +108,12 @@ thinking tokens dominate both cost and latency. For `provider: local`, RSSgate
 by default sends `chat_template_kwargs: {enable_thinking: false}` with every
 chat request (vLLM/SGLang-style servers), which on our hardware cut a gizmodo
 digest from **51.8 s / 3,127 output tokens to 7.4 s / 405** with equal quality.
-Set `llm.extra_body: {}` if your server rejects the parameter. Per-purpose
+Set `llm.extra_body: {}` if your server rejects the parameter. The admin's
+**Extra request body JSON** field accepts `{}` and the config API replaces this
+free-form object as a whole, so it really clears the default. Mistral
+tokenizers commonly reject `chat_template_kwargs`; omitting it makes the
+request compatible, but this is not a separate Mistral reasoning switch.
+Per-purpose
 model overrides (`llm.model_summarize`, `llm.model_discover`) let a cheap
 instruct model do the digesting while a reasoning model handles bare-page
 discovery, when you have more than one model available.
